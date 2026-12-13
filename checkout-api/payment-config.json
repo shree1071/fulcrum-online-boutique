@@ -1,0 +1,8 @@
+{
+  "service": "checkout-api",
+  "version": "v2.4.1",
+  "signingProfile": "v2-prod",
+  "circuitBreakerEnabled": true,
+  "fallbackMode": "graceful-queue",
+  "timeoutMs": 2500
+}

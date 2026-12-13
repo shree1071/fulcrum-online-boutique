@@ -1,6 +1,16 @@
 // Fulcrum Demo E-Commerce — Checkout & Orders Microservice (Node 20 stdlib only)
+const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
+const path = require("node:path");
+
+function loadGatewayConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "payment-config.json"), "utf8"));
+  } catch {
+    return { signingProfile: "v2-prod", circuitBreakerEnabled: true, fallbackMode: "graceful-queue", timeoutMs: 2500 };
+  }
+}
 
 const PORT = Number(process.env.PORT || 4000);
 const REDIS_HOST = process.env.REDIS_HOST || "redis";
@@ -197,17 +207,21 @@ const server = http.createServer(async (req, res) => {
 
   if (url === "/checkout" && req.method === "POST") {
     const body = await readBody(req);
+    const cfg = loadGatewayConfig();
     if (faultMode === "http_500") {
-      logLine("ERROR", "POST /checkout 500 Internal Server Error: NullPointerException in PaymentGatewayClient.authorize()");
-      return sendJSON(res, 500, { ok: false, error: "PaymentGatewayClient.authorize() failed (fault=http_500)" });
+      logLine("ERROR", `POST /checkout 500 Internal Server Error: PaymentGatewayClient.authorize() failed (signingProfile=${cfg.signingProfile}, circuitBreaker=${cfg.circuitBreakerEnabled})`);
+      return sendJSON(res, 500, {
+        ok: false,
+        error: `PaymentGatewayClient.authorize() failed (signingProfile=${cfg.signingProfile}, circuitBreaker=${cfg.circuitBreakerEnabled}, fault=http_500)`,
+      });
     }
     if (faultMode === "db_timeout") {
-      logLine("ERROR", "POST /checkout 504 Gateway Timeout: ledger lock wait timeout exceeded (5000ms)");
-      return sendJSON(res, 504, { ok: false, error: "Ledger lock wait timeout exceeded (fault=db_timeout)" });
+      logLine("ERROR", `POST /checkout 504 Gateway Timeout: ledger lock wait timeout exceeded (timeoutMs=${cfg.timeoutMs})`);
+      return sendJSON(res, 504, { ok: false, error: `Ledger lock wait timeout exceeded (${cfg.timeoutMs}ms, fault=db_timeout)` });
     }
     if (faultMode === "bad_config") {
-      logLine("ERROR", "POST /checkout 502 Bad Gateway: invalid CHECKOUT_SIGNING_PROFILE='v9-missing'");
-      return sendJSON(res, 502, { ok: false, error: "Invalid CHECKOUT_SIGNING_PROFILE='v9-missing' in deployment config" });
+      logLine("ERROR", `POST /checkout 502 Bad Gateway: invalid CHECKOUT_SIGNING_PROFILE='${cfg.signingProfile}'`);
+      return sendJSON(res, 502, { ok: false, error: `Invalid signingProfile='${cfg.signingProfile}' in deployment config (circuitBreaker=${cfg.circuitBreakerEnabled})` });
     }
 
     let orderSeq = Date.now() % 100000;
