@@ -4,11 +4,23 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 
+// fulcrum-config-guard: validate signingProfile & enforce circuit breaker defaults
 function loadGatewayConfig() {
+  const safeDefaults = { signingProfile: "v2-prod", circuitBreakerEnabled: true, fallbackMode: "graceful-queue", timeoutMs: 2500 };
   try {
-    return JSON.parse(fs.readFileSync(path.join(__dirname, "payment-config.json"), "utf8"));
+    const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "payment-config.json"), "utf8"));
+    if (!cfg.signingProfile || String(cfg.signingProfile).includes("missing")) {
+      cfg.signingProfile = safeDefaults.signingProfile;
+    }
+    if (cfg.circuitBreakerEnabled === false) {
+      cfg.circuitBreakerEnabled = true;
+    }
+    if (!cfg.timeoutMs || Number(cfg.timeoutMs) < 500) {
+      cfg.timeoutMs = safeDefaults.timeoutMs;
+    }
+    return { ...safeDefaults, ...cfg };
   } catch {
-    return { signingProfile: "v2-prod", circuitBreakerEnabled: true, fallbackMode: "graceful-queue", timeoutMs: 2500 };
+    return safeDefaults;
   }
 }
 
